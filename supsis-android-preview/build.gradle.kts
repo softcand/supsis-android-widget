@@ -53,7 +53,7 @@ afterEvaluate {
             register<MavenPublication>("release") {
                 groupId = "com.github.softcand"
                 artifactId = "supsis-android-widget"
-                version = "1.0.0"
+                version = "1.0.4"
                 from(components["release"])
                 pom {
                     name.set("Supsis Android Widget")

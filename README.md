@@ -35,7 +35,7 @@ allprojects {
 - Bağımlılığı modülünüzün build.gradle dosyasına ekleyin:
 ```gradle
 dependencies {
-    implementation 'com.github.softcand:supsis-android-widget:1.0.3'
+    implementation 'com.github.softcand:supsis-android-widget:1.0.4'
 }
 ```
 
@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
 
         // SupsisChatView'i başlatıyoruz
         supsisChatView = findViewById<SupsisChatView>(R.id.supsisChatView).apply {
-            initialize("sizin_domain_adiniz") // Domain adınızı girin
+            initialize("sizin_domain_adiniz", channel = "kanal_id") // Domain adınızı girin; kanal opsiyonel
             open() // Uygulama açıldığında sohbeti otomatik açar
             setUserData(
                 mapOf(
@@ -89,11 +89,16 @@ class MainActivity : AppCompatActivity() {
 }
 ```
 
+## Domain Adı ve Kanal
+
+- **Domain adı**: Supsis panel adresinizin alt alan adıdır. Panel adresiniz `fillon.supsis.live` ise domain adı `fillon` olur. Web chat entegrasyon kodundaki adres (`https://fillon.visitor.supsis.live/static/js/loader.js`) de aynı alt alan adını içerir. Panel adresini, visitor adresini veya entegrasyon kodundaki tam adresi yapıştırırsanız bileşen bunu otomatik olarak `fillon` değerine indirger.
+- **Kanal (opsiyonel)**: Web entegrasyon kodundaki `loader.js?channel=<kanal_id>` parametresinin karşılığıdır. Verilmezse sitenin varsayılan kanalı açılır.
+
 ## Fonksiyonların Açıklaması
 
 | Fonksiyon | Açıklama    | Kullanım Örneği    |
 | :-----: | :---: | :---: |
-| ```initialize(domainName: String)``` | Bileşeni domain adınızla başlatır.   | ```supsisChatView?.initialize("sizin_domain_adiniz")```   |
+| ```initialize(domainName: String, channel: String? = null)``` | Bileşeni domain adınızla (ve opsiyonel olarak kanal ile) başlatır.   | ```supsisChatView?.initialize("fillon", channel = "6b0d262429ec63d2d57bbcbb")```   |
 | ```setUserData(userData: Map<String, String>)``` | Sohbet oturumu için kullanıcı bilgilerini ayarlar.   | ```supsisChatView?.setUserData(mapOf("email" to "kullanici@ornek.com", "name" to "Ahmet Yılmaz"))```   |
 | ```setDepartment(department: String)``` | Sohbet oturumu için departmanı ayarlar.   | ```supsisChatView?.setDepartment("Destek")```   |
 | ```open()``` | Sohbet bileşenini açar ve kullanıcıya gösterir.   | ```supsisChatView?.open()```   |
