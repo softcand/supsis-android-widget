@@ -8,6 +8,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import com.google.gson.Gson
+import java.net.URLEncoder
+import java.util.Locale
 
 class SupsisChatView @JvmOverloads constructor(
     context: Context,
@@ -16,8 +18,14 @@ class SupsisChatView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     private val webView: WebView
+    private val gson = Gson()
     private var domainName: String = ""
     private var isInitialized = false
+    private var isPageLoaded = false
+
+    // Commands sent before the visitor page finishes loading would be dropped by the
+    // WebView, so they are queued and flushed once the page is ready.
+    private val pendingScripts = mutableListOf<String>()
 
     init {
         LayoutInflater.from(context).inflate(R.layout.view_supsischat, this, true)
@@ -28,14 +36,32 @@ class SupsisChatView @JvmOverloads constructor(
     private fun setupWebView() {
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                isPageLoaded = true
+                flushPendingScripts()
+            }
+        }
         webView.webChromeClient = WebChromeClient()
     }
 
-    fun initialize(domainName: String) {
-        this.domainName = domainName
-        val url = "https://${domainName}.visitor.supsis.live"
-        webView.loadUrl(url)
+    /**
+     * Loads the visitor chat.
+     *
+     * [domainName] is the site's Supsis subdomain (e.g. `fillon`). The panel address
+     * (`fillon.supsis.live`), the visitor address (`fillon.visitor.supsis.live`) or the
+     * full embed script URL are accepted too and reduced to the subdomain.
+     *
+     * [channel] opens a specific channel, mirroring the web embed's
+     * `loader.js?channel=<channel_id>`; null or blank shows the site's default channel.
+     */
+    @JvmOverloads
+    fun initialize(domainName: String, channel: String? = null) {
+        this.domainName = normalizeDomainName(domainName)
+        require(this.domainName.isNotEmpty()) { "SupsisChatView domainName is empty: '$domainName'" }
+        isPageLoaded = false
+        webView.loadUrl(buildVisitorUrl(this.domainName, channel))
         isInitialized = true
     }
 
@@ -51,29 +77,66 @@ class SupsisChatView @JvmOverloads constructor(
     }
 
     fun setUserData(userData: Map<String, String>) {
-        val jsonData = Gson().toJson(userData)
-        val script = """
-            window.postMessage({
-                command: 'set-user-data',
-                payload: $jsonData
-            });
-        """.trimIndent()
-        injectJavaScript(script)
+        sendCommand("set-user-data", gson.toJson(userData))
     }
 
     fun setDepartment(department: String) {
-        val script = """
-            window.postMessage({
-                command: 'set-department',
-                payload: '$department'
-            });
-        """.trimIndent()
-        injectJavaScript(script)
+        sendCommand("set-department", gson.toJson(department))
     }
 
-    private fun injectJavaScript(script: String) {
+    private fun sendCommand(command: String, jsonPayload: String) {
+        val script = """
+            window.postMessage({
+                command: '$command',
+                payload: $jsonPayload
+            });
+        """.trimIndent()
         post {
-            webView.evaluateJavascript(script, null)
+            if (isPageLoaded) {
+                webView.evaluateJavascript(script, null)
+            } else {
+                pendingScripts.add(script)
+            }
+        }
+    }
+
+    private fun flushPendingScripts() {
+        val scripts = pendingScripts.toList()
+        pendingScripts.clear()
+        scripts.forEach { webView.evaluateJavascript(it, null) }
+    }
+
+    companion object {
+        private const val VISITOR_HOST_SUFFIX = ".visitor.supsis.live"
+        private const val CHANNEL_QUERY_PARAMETER = "channel"
+
+        // Longest suffixes first so "x.betavisitor.supsis.live" is not cut at ".supsis.live".
+        private val KNOWN_HOST_SUFFIXES = listOf(
+            ".betavisitor.supsis.live",
+            ".visitor.supsis.live",
+            ".beta.supsis.live",
+            ".supsis.live",
+        )
+
+        internal fun normalizeDomainName(input: String): String {
+            val host = input.trim()
+                .substringAfter("://")
+                .substringBefore('/')
+                .substringBefore('?')
+                .substringBefore('#')
+                .lowercase(Locale.ROOT)
+            val suffix = KNOWN_HOST_SUFFIXES.firstOrNull { host.endsWith(it) }
+            return if (suffix != null) host.removeSuffix(suffix) else host
+        }
+
+        internal fun buildVisitorUrl(domainName: String, channel: String? = null): String {
+            val baseUrl = "https://${normalizeDomainName(domainName)}$VISITOR_HOST_SUFFIX"
+            val trimmedChannel = channel?.trim()
+            if (trimmedChannel.isNullOrEmpty()) {
+                return baseUrl
+            }
+            val encodedChannel = URLEncoder.encode(trimmedChannel, Charsets.UTF_8.name())
+            return "$baseUrl/?$CHANNEL_QUERY_PARAMETER=$encodedChannel"
         }
     }
 }
